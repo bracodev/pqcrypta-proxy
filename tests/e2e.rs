@@ -3458,14 +3458,12 @@ mod ocsp_stapling {
     }
 }
 
-/// The admin API's signing key in [`signed_admin_requests_prove_possession`]
-const ADMIN_HMAC: &str = "an-admin-signing-key-of-forty-characters";
-
 impl Proxy {
     /// A request to the admin API with its bearer token and a signature over
     /// `signed_body` (sent with `body`), at `timestamp`, under `nonce`
     async fn admin_signed(
         &self,
+        key: &str,
         method: &str,
         path: &str,
         timestamp: u64,
@@ -3475,7 +3473,7 @@ impl Proxy {
     ) -> StatusCode {
         let ts = timestamp.to_string();
         let signature = pqcrypta_proxy::route_gate::admin_request_signature(
-            ADMIN_HMAC,
+            key,
             method,
             path,
             &ts,
@@ -3505,14 +3503,19 @@ impl Proxy {
 #[tokio::test(flavor = "multi_thread")]
 async fn signed_admin_requests_prove_possession() {
     let (backend, _) = backend().await;
+    // A key and nonces of this run's own
+    let key = pqcrypta_proxy::secure_random::alphanumeric(40);
+    let nonce = pqcrypta_proxy::secure_random::hex::<16>;
     let proxy = Proxy::start_with(backend, |config, _| {
         config.replacen(
             "[admin]\n",
-            &format!("[admin]\nhmac_secret = \"{ADMIN_HMAC}\"\n"),
+            &format!("[admin]\nhmac_secret = \"{key}\"\n"),
             1,
         )
     })
     .await;
+    let (first, purge, stale, body_nonce) = (nonce(), nonce(), nonce(), nonce());
+    let short = pqcrypta_proxy::secure_random::alphanumeric(5);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -3520,7 +3523,7 @@ async fn signed_admin_requests_prove_possession() {
 
     assert_eq!(
         proxy
-            .admin_signed("GET", "/pools", now, "nonce-0000-first", "", "")
+            .admin_signed(&key, "GET", "/pools", now, &first, "", "")
             .await,
         StatusCode::OK,
         "{}",
@@ -3528,14 +3531,14 @@ async fn signed_admin_requests_prove_possession() {
     );
     assert_eq!(
         proxy
-            .admin_signed("POST", "/cache/purge", now, "nonce-0000-purge", "", "")
+            .admin_signed(&key, "POST", "/cache/purge", now, &purge, "", "")
             .await,
         StatusCode::OK
     );
     // The same nonce again is a replay
     assert_eq!(
         proxy
-            .admin_signed("GET", "/pools", now, "nonce-0000-first", "", "")
+            .admin_signed(&key, "GET", "/pools", now, &first, "", "")
             .await,
         StatusCode::UNAUTHORIZED
     );
@@ -3544,7 +3547,7 @@ async fn signed_admin_requests_prove_possession() {
     // A signature from outside the five-minute window
     assert_eq!(
         proxy
-            .admin_signed("GET", "/pools", now - 1000, "nonce-0000-stale", "", "")
+            .admin_signed(&key, "GET", "/pools", now - 1000, &stale, "", "")
             .await,
         StatusCode::UNAUTHORIZED
     );
@@ -3552,10 +3555,11 @@ async fn signed_admin_requests_prove_possession() {
     assert_eq!(
         proxy
             .admin_signed(
+                &key,
                 "POST",
                 "/cache/purge",
                 now,
-                "nonce-0000-body",
+                &body_nonce,
                 "{}",
                 "{\"all\":true}"
             )
@@ -3565,22 +3569,15 @@ async fn signed_admin_requests_prove_possession() {
     // A nonce too short to be one
     assert_eq!(
         proxy
-            .admin_signed("GET", "/pools", now, "short", "", "")
+            .admin_signed(&key, "GET", "/pools", now, &short, "", "")
             .await,
         StatusCode::UNAUTHORIZED
     );
     // Past ten failures in a minute, a failing client is answered 429
     let mut held_off = false;
-    for i in 0..12 {
+    for _ in 0..12 {
         let status = proxy
-            .admin_signed(
-                "GET",
-                "/pools",
-                now - 1000,
-                &format!("nonce-stale-{i:04}"),
-                "",
-                "",
-            )
+            .admin_signed(&key, "GET", "/pools", now - 1000, &nonce(), "", "")
             .await;
         if status == StatusCode::TOO_MANY_REQUESTS {
             held_off = true;
