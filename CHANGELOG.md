@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.33.0](https://github.com/PQCrypta/pqcrypta-proxy/compare/v0.32.0...v0.33.0) (2026-12-06)
+
+
+### Features
+
+* **acme:** directory_ca trusts a private or internally hosted ACME CA ([19cf9d9](https://github.com/PQCrypta/pqcrypta-proxy/commit/19cf9d9ba5c789f40e2206f9a2c9693c99b65ee0))
+
+
+### Bug Fixes
+
+* **ratelimit:** a route limit's pattern chooses the paths it holds, and a limit that would hold nothing is refused at load ([19cf9d9](https://github.com/PQCrypta/pqcrypta-proxy/commit/19cf9d9ba5c789f40e2206f9a2c9693c99b65ee0))
+* **release:** a release is published last, once its tag is signed and an independent rebuild has reproduced its binary ([19cf9d9](https://github.com/PQCrypta/pqcrypta-proxy/commit/19cf9d9ba5c789f40e2206f9a2c9693c99b65ee0))
+
 ## [0.32.0](https://github.com/PQCrypta/pqcrypta-proxy/compare/v0.31.2...v0.32.0) (2026-12-06)
 
 
